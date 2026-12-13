@@ -1,0 +1,461 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>腸道菌群模擬｜廣義 Lotka–Volterra 競爭模型</title>
+<meta name="description" content="以廣義 Lotka–Volterra 方程模擬 10 種腸道細菌的競爭、飲食影響、抗生素擾動與多樣性變化。簡化教育模型，非醫療建議。">
+<style>
+:root{--bg:#10151c;--panel:#18202b;--panel2:#1f2938;--ink:#e8eef5;--muted:#9db0c3;--accent:#ffb454;--accent2:#57c7a3;--line:#2b3a4d;--bad:#ff7a7a}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font-family:system-ui,-apple-system,"Segoe UI","Noto Sans TC","PingFang TC",sans-serif;line-height:1.55}
+header,main,footer{max-width:1060px;margin:0 auto;padding:0 14px}
+header{padding-top:22px}
+h1{font-size:1.55rem;margin:.1em 0 .25em}
+h2{font-size:1.08rem;margin:1.1em 0 .45em;color:var(--accent)}
+.sub{color:var(--muted);margin:.2em 0 .6em}
+.warn{background:#2a2113;border:1px solid #6b5320;border-radius:10px;padding:9px 12px;font-size:.92rem}
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:14px;margin:14px 0}
+canvas{display:block;width:100%;border-radius:10px;background:#0b0f14;touch-action:pan-y}
+#chart{height:320px}
+#divChart{height:120px}
+.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(118px,1fr));gap:8px;margin-top:10px}
+.stat{background:var(--panel2);border:1px solid var(--line);border-radius:10px;padding:8px 10px}
+.stat b{display:block;font-size:1.18rem;color:var(--accent2)}
+.stat span{font-size:.8rem;color:var(--muted)}
+.controls{display:grid;grid-template-columns:1fr;gap:12px}
+@media(min-width:760px){.controls{grid-template-columns:1fr 1fr}}
+label.slider{display:block;font-size:.92rem;margin:8px 0}
+label.slider output{float:right;color:var(--accent);font-variant-numeric:tabular-nums}
+input[type=range]{width:100%;accent-color:var(--accent);height:28px}
+.btns{display:flex;flex-wrap:wrap;gap:8px;margin:10px 0}
+button,select{background:var(--panel2);color:var(--ink);border:1px solid var(--line);border-radius:9px;padding:9px 13px;font-size:.95rem;cursor:pointer;min-height:42px}
+button:hover,button:focus-visible{border-color:var(--accent)}
+button.primary{background:#7a4d12;border-color:var(--accent)}
+button.danger{background:#4d1d1d;border-color:#8a3b3b}
+button[aria-pressed=true]{outline:2px solid var(--accent2)}
+.legend{display:grid;grid-template-columns:repeat(auto-fill,minmax(215px,1fr));gap:6px 14px;margin-top:10px;font-size:.9rem}
+.legend .row{display:flex;align-items:center;gap:8px;cursor:pointer;padding:3px 4px;border-radius:6px}
+.legend .row.dim{opacity:.38}
+.sw{width:14px;height:14px;border-radius:4px;flex:none}
+.legend .pct{margin-left:auto;font-variant-numeric:tabular-nums;color:var(--muted)}
+.bar{height:7px;background:#0b0f14;border-radius:4px;overflow:hidden;flex:1}
+.bar i{display:block;height:100%}
+small{color:var(--muted)}
+code{background:#0b0f14;padding:1px 6px;border-radius:5px;font-size:.9em}
+.eq{background:#0b0f14;border:1px solid var(--line);border-radius:10px;padding:10px 14px;overflow-x:auto;font-family:ui-monospace,Menlo,Consolas,monospace;font-size:.95rem}
+ul{padding-left:1.25em}
+footer{color:var(--muted);font-size:.86rem;padding:18px 14px 34px}
+.log{font-size:.9rem;color:var(--muted);min-height:1.4em}
+.log b{color:var(--accent)}
+</style>
+</head>
+<body>
+<header>
+<h1>🦠 腸道菌群模擬</h1>
+<p class="sub">10 種腸道細菌以<strong>廣義 Lotka–Volterra（gLV）競爭方程</strong>共生：調整飲食、投予抗生素或益生菌，觀察群落組成與多樣性如何改變、又如何恢復。</p>
+<p class="warn">⚠️ <strong>簡化教育模型，不是醫療建議。</strong>真實腸道有數百種微生物與宿主免疫、黏液層、膽汁酸等交互作用；本頁只保留「生長率 + 物種間交互作用」的骨架，參數為教學用示意值，<strong>不能</strong>用來判斷個人健康、飲食或用藥。</p>
+</header>
+<main>
+<section class="panel" aria-label="群落組成圖">
+<canvas id="chart" aria-label="各菌種相對豐度堆疊面積圖"></canvas>
+<div class="stats">
+<div class="stat"><b id="stDay">0.0</b><span>模擬天數（天）</span></div>
+<div class="stat"><b id="stShannon">–</b><span>Shannon 多樣性 H′</span></div>
+<div class="stat"><b id="stSimpson">–</b><span>Simpson 多樣性 1−D</span></div>
+<div class="stat"><b id="stRich">–</b><span>豐富度（&gt;0.1% 的菌種數）</span></div>
+<div class="stat"><b id="stEven">–</b><span>均勻度 H′/ln S</span></div>
+<div class="stat"><b id="stTotal">–</b><span>總菌量（任意單位）</span></div>
+</div>
+<div class="legend" id="legend"></div>
+<p><small>點按圖例可單獨凸顯某菌種。堆疊面積圖顯示相對豐度（%），橫軸為最近 120 天。</small></p>
+<canvas id="divChart" aria-label="Shannon 多樣性隨時間變化圖"></canvas>
+<p class="log" id="log" aria-live="polite"></p>
+</section>
+
+<section class="panel" aria-label="控制">
+<div class="controls">
+<div>
+<h2 style="margin-top:0">🍽️ 飲食組成（影響生長率）</h2>
+<label class="slider">膳食纖維 <output id="oFiber"></output><input type="range" id="rngFiber" min="0" max="100" value="50"></label>
+<label class="slider">蛋白質 <output id="oProtein"></output><input type="range" id="rngProtein" min="0" max="100" value="40"></label>
+<label class="slider">糖 <output id="oSugar"></output><input type="range" id="rngSugar" min="0" max="100" value="30"></label>
+<label class="slider">脂肪 <output id="oFat"></output><input type="range" id="rngFat" min="0" max="100" value="30"></label>
+<small>每種菌對四種營養素的偏好不同（見下方說明），飲食即時改變其生長率 r<sub>i</sub>。</small>
+</div>
+<div>
+<h2 style="margin-top:0">🧫 擾動與介入</h2>
+<div class="btns">
+<button id="btnAntibiotic" class="danger">💊 抗生素脈衝</button>
+<button id="btnProbiotic" class="primary">🥛 投予益生菌</button>
+</div>
+<small>抗生素依各菌種敏感度一次殺滅大部分菌量（產孢的梭菌屬較耐受）；益生菌加入雙歧桿菌與乳酸桿菌各一份劑量。兩者都可重複施加。</small>
+<h2>▶️ 播放</h2>
+<div class="btns">
+<button id="btnPlay" aria-pressed="true">⏸ 暫停</button>
+<button id="btnReset">↺ 重置</button>
+<label>速度
+<select id="selSpeed">
+<option value="0.5">0.5 天/秒</option>
+<option value="2" selected>2 天/秒</option>
+<option value="8">8 天/秒</option>
+<option value="30">30 天/秒</option>
+</select></label>
+</div>
+</div>
+</div>
+<h2>👥 腸型（enterotype）預設</h2>
+<div class="btns" id="presets">
+<button data-preset="balanced">均衡飲食</button>
+<button data-preset="bacteroides">Bacteroides 型（高蛋白／脂肪）</button>
+<button data-preset="prevotella">Prevotella 型（高纖維）</button>
+<button data-preset="ruminococcus">Ruminococcus 型</button>
+<button data-preset="highSugar">高糖失衡</button>
+</div>
+<small>「腸型」是 2011 年提出的群落分型概念，後續研究認為它更像連續梯度而非離散類別；此處僅作教學預設。</small>
+</section>
+
+<section class="panel" aria-label="模型說明">
+<h2 style="margin-top:0">📐 模型如何運作</h2>
+<div class="eq">dx<sub>i</sub>/dt = x<sub>i</sub> · ( r<sub>i</sub>(飲食) + Σ<sub>j</sub> A<sub>ij</sub> x<sub>j</sub> ) + m</div>
+<ul>
+<li><strong>x<sub>i</sub></strong>：菌種 i 的豐度（任意單位）；圖上顯示相對豐度 x<sub>i</sub>/Σx。</li>
+<li><strong>r<sub>i</sub>(飲食)</strong> = 基礎生長率 + Σ（營養偏好權重 × 飲食比例）。例如普雷沃氏菌與瘤胃球菌偏好纖維、鏈球菌與大腸桿菌偏好糖、阿克曼氏菌受高脂肪抑制。</li>
+<li><strong>A<sub>ij</sub></strong>：交互作用矩陣。對角線為自我限制（承載量）；非對角線以「營養生態位重疊程度」決定競爭強度（吃同樣東西的菌競爭較激烈），再加上少數已知的交叉餵食與抑制：雙歧桿菌的乙酸餵食普拉梭菌、普拉梭菌的丁酸與乳酸桿菌的乳酸抑制大腸桿菌等。</li>
+<li><strong>m</strong>：極小的持續移入（10<sup>−5</sup>/天），代表環境與食物帶入的微量菌，讓被殺滅的菌種有機會重新定殖。</li>
+<li>以四階 Runge–Kutta（RK4，步長 0.02 天）積分。</li>
+<li><strong>Shannon 指數</strong> H′ = −Σ p<sub>i</sub> ln p<sub>i</sub>；<strong>Simpson 指數</strong> 1−Σ p<sub>i</sub>²；兩者同時反映豐富度與均勻度，數值越高群落越多元。</li>
+</ul>
+<h2>🧾 簡化與限制（誠實標示）</h2>
+<ul>
+<li>只含 10 個「屬」層級的代表菌，真實腸道有數百至上千種微生物（含真菌、病毒、古菌）。</li>
+<li>參數為教學示意值，未以任何臨床或定序資料校準；豐度單位任意，不對應 CFU 或定序讀數。</li>
+<li>未建模：宿主免疫與發炎、黏液層、腸道蠕動與 pH、膽汁酸、抗藥基因傳播、菌株差異、空間結構（黏膜 vs 腔內）。</li>
+<li>抗生素以單次瞬時殺滅表示，未含藥物動力學、療程與抗藥性演化；益生菌劑量與定殖為示意。</li>
+<li>多樣性高低與健康的關係複雜且因人而異，本頁數值不具臨床意義。</li>
+</ul>
+</section>
+</main>
+<footer>
+<p><strong>免責聲明：</strong>本頁為非營利教育模擬，以簡化的廣義 Lotka–Volterra 模型示意微生物生態學概念；所有參數皆為示意值，未經臨床驗證，不構成醫療、飲食或用藥建議。如有健康疑問，請諮詢合格醫療專業人員。</p>
+</footer>
+
+<script>
+"use strict";
+/* ================= model ================= */
+const SPECIES=[
+ {id:"bacteroides", name:"擬桿菌屬", latin:"Bacteroides", color:"#e07a3f", base:0.55, diet:[0.50,0.45,0.05,0.25], self:1.00, susc:0.92, role:"分解多醣與蛋白"},
+ {id:"prevotella", name:"普雷沃氏菌屬", latin:"Prevotella", color:"#57c7a3", base:0.45, diet:[1.15,0.00,0.10,-0.20], self:1.05, susc:0.95, role:"植物纖維發酵"},
+ {id:"faecalibacterium", name:"普拉梭菌", latin:"Faecalibacterium", color:"#4f9dde", base:0.40, diet:[0.85,-0.05,-0.15,-0.25], self:1.00, susc:0.97, role:"產丁酸，滋養腸壁"},
+ {id:"bifidobacterium", name:"雙歧桿菌屬", latin:"Bifidobacterium", color:"#ffd166", base:0.45, diet:[0.70,0.00,0.25,-0.10], self:0.95, susc:0.90, role:"常見益生菌，產乙酸"},
+ {id:"lactobacillus", name:"乳酸桿菌屬", latin:"Lactobacillus", color:"#f28bb4", base:0.40, diet:[0.25,0.05,0.65,-0.05], self:0.90, susc:0.85, role:"產乳酸，抑制雜菌"},
+ {id:"akkermansia", name:"阿克曼氏菌", latin:"Akkermansia", color:"#9b7ede", base:0.55, diet:[0.55,0.00,-0.20,-0.35], self:1.10, susc:0.93, role:"分解黏液層"},
+ {id:"ruminococcus", name:"瘤胃球菌屬", latin:"Ruminococcus", color:"#7bc96f", base:0.38, diet:[0.90,0.05,-0.05,-0.10], self:1.00, susc:0.94, role:"降解抗性澱粉"},
+ {id:"escherichia", name:"大腸桿菌", latin:"Escherichia", color:"#ff7a7a", base:0.38, diet:[0.00,0.20,0.85,0.05], self:0.85, susc:0.75, role:"機會性，糖多時增生"},
+ {id:"clostridium", name:"梭菌屬", latin:"Clostridium", color:"#c98f4e", base:0.45, diet:[0.15,0.55,0.05,0.40], self:0.95, susc:0.45, role:"產孢，較耐抗生素"},
+ {id:"streptococcus", name:"鏈球菌屬", latin:"Streptococcus", color:"#e5e0a0", base:0.35, diet:[0.05,0.10,0.85,0.00], self:0.90, susc:0.88, role:"偏好簡單糖"}
+];
+const N=SPECIES.length;
+const IMMIGRATION=1e-5;
+const idx=id=>SPECIES.findIndex(s=>s.id===id);
+
+/* Interaction matrix: self-limitation on diagonal; competition proportional to
+   dietary-niche overlap; a few cross-feeding / inhibition overrides. */
+function buildInteractionMatrix(){
+ const A=Array.from({length:N},()=>Array(N).fill(0));
+ for(let i=0;i<N;i++)for(let j=0;j<N;j++){
+  if(i===j){A[i][j]=-SPECIES[i].self;continue;}
+  const a=SPECIES[i].diet.map(v=>Math.max(0,v)),b=SPECIES[j].diet.map(v=>Math.max(0,v));
+  const dot=a.reduce((s,v,k)=>s+v*b[k],0);
+  const na=Math.hypot.apply(null,a)||1,nb=Math.hypot.apply(null,b)||1;
+  A[i][j]=-0.38*(dot/(na*nb));
+ }
+ const set=(i,j,v)=>{A[idx(i)][idx(j)]=v;};
+ set("faecalibacterium","bifidobacterium",0.30); /* acetate cross-feeding */
+ set("faecalibacterium","bacteroides",0.18);
+ set("akkermansia","bacteroides",0.12);
+ set("escherichia","faecalibacterium",-0.55);    /* butyrate inhibition */
+ set("escherichia","lactobacillus",-0.45);       /* lactic acid */
+ set("streptococcus","lactobacillus",-0.35);
+ set("clostridium","faecalibacterium",-0.30);
+ set("bifidobacterium","lactobacillus",0.10);
+ set("lactobacillus","bifidobacterium",0.08);
+ return A;
+}
+const A=buildInteractionMatrix();
+
+function growthRates(diet){ /* diet = [fiber, protein, sugar, fat], each 0..1 */
+ return SPECIES.map(s=>s.base+s.diet.reduce((t,w,k)=>t+w*diet[k],0));
+}
+function deriv(x,r){
+ const out=new Array(N);
+ for(let i=0;i<N;i++){
+  let s=r[i];
+  for(let j=0;j<N;j++)s+=A[i][j]*x[j];
+  out[i]=x[i]*s+IMMIGRATION;
+ }
+ return out;
+}
+function rk4Step(x,r,dt){
+ const k1=deriv(x,r);
+ const x2=x.map((v,i)=>v+dt/2*k1[i]),k2=deriv(x2,r);
+ const x3=x.map((v,i)=>v+dt/2*k2[i]),k3=deriv(x3,r);
+ const x4=x.map((v,i)=>v+dt*k3[i]),k4=deriv(x4,r);
+ return x.map((v,i)=>Math.max(0,v+dt/6*(k1[i]+2*k2[i]+2*k3[i]+k4[i])));
+}
+function simulate(x0,diet,days,dt){
+ dt=dt||0.02;
+ let x=x0.slice();const r=growthRates(diet);
+ const steps=Math.round(days/dt);
+ for(let s=0;s<steps;s++)x=rk4Step(x,r,dt);
+ return x;
+}
+function relativeAbundance(x){
+ const t=x.reduce((a,b)=>a+b,0);
+ return t>0?x.map(v=>v/t):x.map(()=>0);
+}
+function shannonIndex(p){return -p.reduce((s,v)=>v>0?s+v*Math.log(v):s,0);}
+function simpsonIndex(p){return 1-p.reduce((s,v)=>s+v*v,0);}
+function richness(p,threshold){threshold=threshold==null?0.001:threshold;return p.filter(v=>v>threshold).length;}
+function evenness(p){const s=richness(p);return s>1?shannonIndex(p)/Math.log(s):0;}
+function applyAntibiotic(x,strength){
+ strength=strength==null?0.98:strength;
+ return x.map((v,i)=>v*(1-SPECIES[i].susc*strength));
+}
+function applyProbiotic(x,dose){
+ dose=dose==null?0.25:dose;
+ const y=x.slice();
+ y[idx("bifidobacterium")]+=dose;
+ y[idx("lactobacillus")]+=dose;
+ return y;
+}
+
+const PRESETS={
+ balanced:{label:"均衡飲食",diet:[0.50,0.40,0.30,0.30],x0:Array(N).fill(0.1)},
+ bacteroides:{label:"Bacteroides 型",diet:[0.20,0.85,0.30,0.80],
+  x0:SPECIES.map(s=>s.id==="bacteroides"?0.55:s.id==="clostridium"?0.25:0.05)},
+ prevotella:{label:"Prevotella 型",diet:[0.95,0.20,0.15,0.10],
+  x0:SPECIES.map(s=>s.id==="prevotella"?0.55:s.id==="faecalibacterium"?0.2:0.05)},
+ ruminococcus:{label:"Ruminococcus 型",diet:[0.80,0.35,0.20,0.25],
+  x0:SPECIES.map(s=>s.id==="ruminococcus"?0.55:s.id==="bacteroides"?0.2:0.05)},
+ highSugar:{label:"高糖失衡",diet:[0.15,0.30,0.95,0.30],x0:Array(N).fill(0.1)}
+};
+
+/* ================= state / UI ================= */
+const state={
+ x:PRESETS.balanced.x0.slice(),
+ diet:PRESETS.balanced.diet.slice(),
+ day:0, playing:true, speed:2,
+ history:[], highlight:-1, events:[]
+};
+const SAMPLE_DT=0.25, HISTORY_MAX=481; /* 120 days */
+let sampleAcc=0;
+
+function recordSample(){
+ state.history.push({day:state.day,p:relativeAbundance(state.x),h:shannonIndex(relativeAbundance(state.x))});
+ if(state.history.length>HISTORY_MAX)state.history.shift();
+}
+function advance(days){
+ const r=growthRates(state.diet),dt=0.02;
+ let remaining=days;
+ while(remaining>1e-12){
+  const step=Math.min(dt,remaining);
+  state.x=rk4Step(state.x,r,step);
+  state.day+=step;remaining-=step;sampleAcc+=step;
+  if(sampleAcc>=SAMPLE_DT-1e-9){sampleAcc=0;recordSample();}
+ }
+}
+function reset(presetName){
+ const p=PRESETS[presetName||"balanced"];
+ if(!p)throw new Error("unknown preset: "+presetName);
+ state.x=p.x0.slice();state.diet=p.diet.slice();state.day=0;
+ state.history=[];state.events=[];sampleAcc=0;
+ recordSample();
+ syncDietSliders();draw();updateStats();
+ log("已重置為「<b>"+p.label+"</b>」預設。");
+}
+function applyPreset(name){reset(name);}
+
+/* DOM */
+const $=id=>document.getElementById(id);
+const chart=$("chart"),divChart=$("divChart");
+let ctx=null,dctx=null;
+try{ctx=chart.getContext("2d");}catch(e){ctx=null;}
+try{dctx=divChart.getContext("2d");}catch(e){dctx=null;}
+
+const legendEl=$("legend");
+const legendRows=SPECIES.map((s,i)=>{
+ const row=document.createElement("div");row.className="row";row.dataset.i=i;
+ row.innerHTML='<span class="sw" style="background:'+s.color+'"></span><span>'+s.name+
+  ' <i>'+s.latin+'</i><br><small>'+s.role+'</small></span><span class="bar"><i style="background:'+s.color+'"></i></span><span class="pct">–</span>';
+ row.addEventListener("click",()=>{
+  state.highlight=state.highlight===i?-1:i;
+  legendRows.forEach((r,j)=>r.classList.toggle("dim",state.highlight>=0&&j!==state.highlight));
+  draw();
+ });
+ legendEl.appendChild(row);
+ return row;
+});
+
+function log(html){$("log").innerHTML=html;}
+function fitCanvas(c){
+ const dpr=window.devicePixelRatio||1;
+ const w=c.clientWidth||600,h=c.clientHeight||300;
+ if(c.width!==Math.round(w*dpr)||c.height!==Math.round(h*dpr)){c.width=Math.round(w*dpr);c.height=Math.round(h*dpr);}
+ return {w:w,h:h,dpr:dpr};
+}
+function draw(){
+ if(ctx)drawStacked();
+ if(dctx)drawDiversity();
+}
+function drawStacked(){
+ const {w,h,dpr}=fitCanvas(chart);
+ ctx.setTransform(dpr,0,0,dpr,0,0);
+ ctx.clearRect(0,0,w,h);
+ const padL=38,padR=8,padT=10,padB=22;
+ const W=w-padL-padR,H=h-padT-padB;
+ const hist=state.history;
+ ctx.strokeStyle="#2b3a4d";ctx.fillStyle="#9db0c3";ctx.font="11px system-ui";ctx.lineWidth=1;
+ [0,25,50,75,100].forEach(v=>{
+  const y=padT+H-(v/100)*H;
+  ctx.beginPath();ctx.moveTo(padL,y);ctx.lineTo(padL+W,y);ctx.stroke();
+  ctx.fillText(v+"%",6,y+4);
+ });
+ if(hist.length<2){ctx.fillText("累積資料中…",padL+8,padT+16);return;}
+ const dayMax=Math.max(10,hist[hist.length-1].day);
+ const dayMin=Math.max(0,dayMax-120);
+ const X=d=>padL+((d-dayMin)/(dayMax-dayMin))*W;
+ /* stacked areas, bottom to top */
+ const cum=hist.map(()=>0);
+ for(let i=0;i<N;i++){
+  ctx.beginPath();
+  hist.forEach((pt,k)=>{
+   const x=X(pt.day),y=padT+H-(cum[k]+pt.p[i])*H;
+   k===0?ctx.moveTo(x,y):ctx.lineTo(x,y);
+  });
+  for(let k=hist.length-1;k>=0;k--){
+   ctx.lineTo(X(hist[k].day),padT+H-cum[k]*H);
+  }
+  ctx.closePath();
+  ctx.globalAlpha=state.highlight<0||state.highlight===i?0.92:0.16;
+  ctx.fillStyle=SPECIES[i].color;ctx.fill();
+  hist.forEach((pt,k)=>{cum[k]+=pt.p[i];});
+ }
+ ctx.globalAlpha=1;
+ /* event markers */
+ ctx.strokeStyle="#ffb454";ctx.setLineDash([4,4]);
+ state.events.forEach(ev=>{
+  if(ev.day<dayMin)return;
+  const x=X(ev.day);
+  ctx.beginPath();ctx.moveTo(x,padT);ctx.lineTo(x,padT+H);ctx.stroke();
+  ctx.fillStyle="#ffb454";ctx.fillText(ev.label,Math.min(x+3,padL+W-52),padT+12);
+ });
+ ctx.setLineDash([]);
+ ctx.fillStyle="#9db0c3";
+ ctx.fillText("第 "+dayMin.toFixed(0)+" 天",padL,h-6);
+ const t="第 "+dayMax.toFixed(0)+" 天";
+ ctx.fillText(t,padL+W-ctx.measureText(t).width,h-6);
+}
+function drawDiversity(){
+ const {w,h,dpr}=fitCanvas(divChart);
+ dctx.setTransform(dpr,0,0,dpr,0,0);
+ dctx.clearRect(0,0,w,h);
+ const padL=38,padR=8,padT=8,padB=18,W=w-padL-padR,H=h-padT-padB;
+ const hMax=Math.log(N);
+ dctx.strokeStyle="#2b3a4d";dctx.fillStyle="#9db0c3";dctx.font="11px system-ui";
+ [0,1,2].forEach(v=>{
+  const y=padT+H-(v/hMax)*H;
+  dctx.beginPath();dctx.moveTo(padL,y);dctx.lineTo(padL+W,y);dctx.stroke();
+  dctx.fillText("H′="+v,2,y+4);
+ });
+ const hist=state.history;
+ if(hist.length<2)return;
+ const dayMax=Math.max(10,hist[hist.length-1].day),dayMin=Math.max(0,dayMax-120);
+ dctx.beginPath();
+ hist.forEach((pt,k)=>{
+  const x=padL+((pt.day-dayMin)/(dayMax-dayMin))*W;
+  const y=padT+H-(pt.h/hMax)*H;
+  k===0?dctx.moveTo(x,y):dctx.lineTo(x,y);
+ });
+ dctx.strokeStyle="#57c7a3";dctx.lineWidth=2;dctx.stroke();dctx.lineWidth=1;
+ dctx.fillStyle="#9db0c3";dctx.fillText("Shannon 多樣性 H′（上限 ln 10 ≈ 2.30）",padL+6,padT+12);
+}
+function updateStats(){
+ const p=relativeAbundance(state.x);
+ $("stDay").textContent=state.day.toFixed(1);
+ $("stShannon").textContent=shannonIndex(p).toFixed(3);
+ $("stSimpson").textContent=simpsonIndex(p).toFixed(3);
+ $("stRich").textContent=richness(p)+" / "+N;
+ $("stEven").textContent=evenness(p).toFixed(3);
+ $("stTotal").textContent=state.x.reduce((a,b)=>a+b,0).toFixed(2);
+ legendRows.forEach((row,i)=>{
+  row.querySelector(".pct").textContent=(p[i]*100).toFixed(1)+"%";
+  row.querySelector(".bar i").style.width=Math.min(100,p[i]*100)+"%";
+ });
+}
+
+/* controls */
+const dietSliders=[$("rngFiber"),$("rngProtein"),$("rngSugar"),$("rngFat")];
+const dietOutputs=[$("oFiber"),$("oProtein"),$("oSugar"),$("oFat")];
+function syncDietSliders(){
+ dietSliders.forEach((s,i)=>{s.value=Math.round(state.diet[i]*100);dietOutputs[i].textContent=s.value+"%";});
+}
+dietSliders.forEach((s,i)=>s.addEventListener("input",()=>{
+ state.diet[i]=Number(s.value)/100;
+ dietOutputs[i].textContent=s.value+"%";
+}));
+$("btnAntibiotic").addEventListener("click",()=>{
+ const before=shannonIndex(relativeAbundance(state.x));
+ state.x=applyAntibiotic(state.x);
+ state.events.push({day:state.day,label:"抗生素"});
+ recordSample();draw();updateStats();
+ log("💊 第 "+state.day.toFixed(1)+" 天投予<b>抗生素脈衝</b>：總菌量驟降，Shannon H′ 由 "+before.toFixed(2)+
+     " 降至 "+shannonIndex(relativeAbundance(state.x)).toFixed(2)+"，耐受的梭菌屬占比上升。觀察恢復過程。");
+});
+$("btnProbiotic").addEventListener("click",()=>{
+ state.x=applyProbiotic(state.x);
+ state.events.push({day:state.day,label:"益生菌"});
+ recordSample();draw();updateStats();
+ log("🥛 第 "+state.day.toFixed(1)+" 天投予<b>益生菌</b>（雙歧桿菌 + 乳酸桿菌）。能否定殖取決於飲食與既有群落的競爭。");
+});
+$("btnPlay").addEventListener("click",()=>{
+ state.playing=!state.playing;
+ $("btnPlay").textContent=state.playing?"⏸ 暫停":"▶ 播放";
+ $("btnPlay").setAttribute("aria-pressed",String(state.playing));
+});
+$("btnReset").addEventListener("click",()=>reset("balanced"));
+$("selSpeed").addEventListener("change",e=>{state.speed=Number(e.target.value);});
+document.querySelectorAll("[data-preset]").forEach(b=>
+ b.addEventListener("click",()=>applyPreset(b.dataset.preset)));
+window.addEventListener("resize",draw);
+
+/* main loop */
+let lastTs=null;
+function loop(ts){
+ if(typeof requestAnimationFrame!=="function")return;
+ requestAnimationFrame(loop);
+ if(lastTs==null){lastTs=ts;return;}
+ const dtReal=Math.min(0.1,(ts-lastTs)/1000);lastTs=ts;
+ if(state.playing){
+  advance(state.speed*dtReal);
+  draw();updateStats();
+ }
+}
+recordSample();syncDietSliders();draw();updateStats();
+log("模擬開始：均衡飲食下群落趨向穩定共存。試試<b>抗生素脈衝</b>，或把糖拉高、纖維拉低。");
+if(typeof requestAnimationFrame==="function")requestAnimationFrame(loop);
+
+/* test hook */
+window.__app={
+ SPECIES,A,PRESETS,IMMIGRATION,
+ buildInteractionMatrix,growthRates,deriv,rk4Step,simulate,
+ relativeAbundance,shannonIndex,simpsonIndex,richness,evenness,
+ applyAntibiotic,applyProbiotic,
+ state,advance,reset,applyPreset,
+ tickOnce(days){advance(days==null?1:days);draw();updateStats();
+  const p=relativeAbundance(state.x);
+  return {day:state.day,shannon:shannonIndex(p),simpson:simpsonIndex(p),p:p};}
+};
+</script>
+</body>
+</html>
