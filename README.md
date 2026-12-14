@@ -1,6 +1,6 @@
 # 腸道菌群模擬｜廣義 Lotka–Volterra 競爭模型
 
-🔗 https://kavalan-whisky.github.io/microbiome-sim/
+🔗 https://whiskyboss.github.io/microbiome-sim/
 
 以廣義 Lotka–Volterra（gLV）方程模擬 10 種腸道細菌的競爭共生：調整飲食、投予抗生素或益生菌，觀察群落組成與多樣性如何改變、又如何恢復。單一 `index.html`、無任何外部相依、繁體中文介面、手機優先。
 
